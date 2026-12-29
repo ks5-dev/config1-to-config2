@@ -637,31 +637,55 @@ calibration params identical to the reference.
 
 ### 5F — New files to create in audioreach-conf
 
+**Critical distinction**: `driver_name` in `snd_soc_common` is the ALSA sound card
+driver name and has nothing to do with the ACDB directory. Multiple boards can share
+the same `driver_name` (e.g. `"qcs8300"` for both Monaco IDP and Draco EVK) while
+having **completely separate ACDB directories and Makefile.am files**.
+
+The ACDB directory name comes from the **DT `model =` property**, not `driver_name`.
+Always use the DT model value as the directory name:
+
+```bash
+# Extract model from the DT patch
+grep 'model = ' <dt_patch>
+# Example: model = "MONACO_DRACO_EVK"  →  acdbdata dir = MONACO_DRACO_EVK
 ```
-config2/audioreach-conf/qcom/qli/<platform>/
+
+Create a **new directory** even if another platform has the same `driver_name`:
+
+```
+config2/audioreach-conf/qcom/qli/<DT_MODEL_LOWER>/   ← e.g. monaco_draco
 ├── acdbdata/
 │   └── acdb_cal.acdb       ← patched output from above
-├── card-defs.xml           ← copy from nearest same-SoC platform, change card name
-├── Makefile.am             ← copy from nearest, change platform name and ACDB dir
-└── config.pc.in            ← copy from nearest (unchanged usually)
+├── card-defs.xml           ← copy from nearest same-SoC platform
+├── Makefile.am             ← new, with ACDB dir = DT model value
+└── (no config.pc needed if following arduino_monza pattern)
 ```
 
-For `Makefile.am`, the key change is the ACDB install directory name:
+`Makefile.am` — use the DT `model` value as the install directory:
 ```makefile
-config_acdbdatadir = $(sysconfdir)/acdbdata/<PLATFORM_NAME>/
+config_acdbdatadir = $(sysconfdir)/acdbdata/MONACO_DRACO_EVK/
 ```
-Use the platform name as it will appear in the filesystem (e.g., `TALOS_EVK`, `HAWI_MTP`).
 
-For `card-defs.xml`, the card name must match the virtual sound card name exposed by the AR kernel driver. Check the DT or look at how existing same-SoC platforms name their card:
+`card-defs.xml` — card name is SoC-based (e.g. `qcs8300virtualsndcard`), NOT
+board-specific. Copy from the nearest same-SoC platform unchanged:
 ```bash
-grep -r 'virtualsndcard\|card name' config2/audioreach-conf/qcom/qli/<nearest>/card-defs.xml
+grep 'virtualsndcard' config2/audioreach-conf/qcom/qli/qcs8300/card-defs.xml
 ```
 
-Also add the new platform to `config2/audioreach-conf/qcom/qli/configure.ac`:
+**IMPORTANT — PCM device layout may differ**: if the new platform has more capture
+paths than the reference (e.g. DMIC on `hw:CardId,2`), adjust the card-defs.xml
+PCM device entries. Check the UCM `CapturePCM` device indices:
+- `hw:CardId,0` → PCM id 100 (playback)
+- `hw:CardId,1` → PCM id 101 (AMIC capture)
+- `hw:CardId,2` → PCM id 102 — set `<capture>1</capture>` if used for DMIC
+
+Add the new platform to `configure.ac` (new `Makefile` entry only, no `config.pc`
+if following the arduino_monza no-pkgconfig pattern):
 ```bash
 grep -n 'Makefile' config2/audioreach-conf/qcom/qli/configure.ac | tail -5
+# Add:  monaco_draco/Makefile \
 ```
-Add an entry like `<platform>/Makefile  <platform>/config.pc  \` following the existing pattern.
 
 ---
 
