@@ -124,8 +124,17 @@ ok "graph-comp tools ready. Skills installed: /acdb-compare  /acdb-port"
 GRAPH_COMP_ABS="$(cd "$GRAPH_COMP_DIR" && pwd)"
 echo "$GRAPH_COMP_ABS" > .graph-comp-path
 info "graph-comp path: $GRAPH_COMP_ABS"
-info "Path saved to .graph-comp-path for skill use"
-info "To run ACDB commands:  cd $GRAPH_COMP_ABS && python3 -m acdb_compare ..."
+
+# Install acdb_compare as an editable package so it's importable from anywhere
+info "Installing acdb_compare package (pip install -e) ..."
+if "$PYTHON" -m pip install -e "$GRAPH_COMP_ABS" --quiet 2>/dev/null; then
+    ok "acdb_compare installed — python3 -m acdb_compare works from any directory"
+else
+    warn "pip install failed — will use PYTHONPATH fallback"
+    echo "export PYTHONPATH=\"$GRAPH_COMP_ABS:\$PYTHONPATH\"" >> .envrc
+    info "Added PYTHONPATH to .envrc — run: source .envrc"
+fi
+info "To run ACDB commands:  python3 -m acdb_compare ..."
 
 # ── 3. config2 reference repos ────────────────────────────────────────────────
 echo ""
