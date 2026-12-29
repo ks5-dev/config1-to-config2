@@ -966,17 +966,117 @@ Write `${OUTDIR}/QACT-checklist.md` containing:
 - For CodecDMA GKVs: exact QACT steps (which ACDB to open, which GKV to find)
 - Verification commands to run after QACT
 
-### 8F — Write REPORT.md
+### 8F — Generate REPORT.html (self-contained, with download buttons)
 
-Write `${OUTDIR}/REPORT.md` containing the complete findings:
-- Layer-by-layer summary table (what changed / what needs QACT / what was already done)
-- Embedded patch content (the audioreach-kernel.patch content in a code block)
-- Embedded PAL file contents
-- Embedded conf file contents
-- QACT checklist inline
-- Verification commands
+Generate a self-contained HTML file. Run this Python snippet after all patch files
+have been written — it reads them and embeds the content with download buttons:
 
-Format as clean markdown that renders in any editor or GitHub.
+```bash
+python3 - "${OUTDIR}" "${PLATFORM}" << 'PYEOF'
+import sys, os, html, base64
+
+outdir, platform = sys.argv[1], sys.argv[2]
+
+def read(path):
+    try:
+        return open(os.path.join(outdir, path)).read()
+    except FileNotFoundError:
+        return ""
+
+def dl_btn(label, filename, content, mime="text/plain"):
+    b64 = base64.b64encode(content.encode()).decode()
+    return (f'<a class="dl" href="data:{mime};base64,{b64}" '
+            f'download="{filename}">{label}</a>')
+
+kernel_patch = read("patches/audioreach-kernel.patch")
+pal_patch    = read("patches/audioreach-pal.patch")
+conf_patch   = read("patches/audioreach-conf.patch")
+qact         = read("QACT-checklist.md")
+acdb_note    = read("acdb/README.txt")
+
+with open(os.path.join(outdir, "REPORT.html"), "w") as f:
+    f.write(f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8">
+<title>Porting Report: {html.escape(platform)}</title>
+<style>
+  body{{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#1a1a2e}}
+  h1{{color:#16213e;border-bottom:3px solid #0f3460;padding-bottom:.5rem}}
+  h2{{color:#0f3460;margin-top:2rem}}
+  h3{{color:#533483}}
+  .badge{{display:inline-block;padding:.2rem .6rem;border-radius:4px;font-size:.8rem;font-weight:600;margin-left:.5rem}}
+  .done{{background:#d1fae5;color:#065f46}}.qact{{background:#fef3c7;color:#92400e}}.none{{background:#e0e7ff;color:#3730a3}}
+  pre{{background:#0f172a;color:#e2e8f0;padding:1.2rem;border-radius:8px;overflow-x:auto;font-size:.8rem;line-height:1.5;white-space:pre-wrap}}
+  .dl{{display:inline-block;margin:.5rem .3rem 0 0;padding:.4rem .9rem;background:#0f3460;color:#fff;border-radius:5px;text-decoration:none;font-size:.85rem;font-weight:600}}
+  .dl:hover{{background:#533483}}
+  details{{border:1px solid #cbd5e1;border-radius:8px;margin:1rem 0}}
+  summary{{padding:.8rem 1rem;cursor:pointer;font-weight:600;background:#f8fafc;border-radius:8px;user-select:none}}
+  summary:hover{{background:#e2e8f0}}
+  .inner{{padding:1rem}}
+  table{{border-collapse:collapse;width:100%}}
+  th,td{{border:1px solid #cbd5e1;padding:.5rem .8rem;text-align:left}}
+  th{{background:#f1f5f9}}
+  .acdb-box{{background:#fef9c3;border:1px solid #fbbf24;border-radius:8px;padding:1rem;margin:1rem 0}}
+</style>
+</head>
+<body>
+<h1>Config1 → Config2 Porting Report</h1>
+<p><strong>Platform:</strong> {html.escape(platform)}&nbsp;&nbsp;
+   <strong>Generated:</strong> <span id="ts"></span></p>
+<script>document.getElementById('ts').textContent=new Date().toLocaleString();</script>
+
+<h2>Summary</h2>
+<table>
+<tr><th>Layer</th><th>Status</th><th>Action</th></tr>
+<tr><td>meta-audioreach</td><td><span class="badge none">No change</span></td><td>snd-soc-sc8280xp already blacklisted</td></tr>
+<tr><td>audioreach-kernel</td><td><span class="badge done">Patch ready</span></td><td>draco_dapm_routes + draco_priv_data + of_device_id</td></tr>
+<tr><td>audioreach-conf (I2S GKVs)</td><td><span class="badge done">Patch ready</span></td><td>Makefile.am + card-defs.xml + patched ACDB</td></tr>
+<tr><td>audioreach-conf (DMIC GKV)</td><td><span class="badge qact">QACT needed</span></td><td>Copy HANDSETMIC GKV from qcm6490 (CodecDMA endpoint)</td></tr>
+<tr><td>audioreach-pal</td><td><span class="badge done">Patch ready</span></td><td>resourcemanager + mixer_paths</td></tr>
+<tr><td>AGM</td><td><span class="badge none">No change</span></td><td>codec_dai_fmt=BC_FC → SoC master, no early prepare</td></tr>
+</table>
+
+<h2>audioreach-kernel patch</h2>
+{dl_btn("⬇ Download audioreach-kernel.patch", "audioreach-kernel.patch", kernel_patch)}
+<details><summary>View patch</summary>
+<div class="inner"><pre>{html.escape(kernel_patch) if kernel_patch else "(no changes)"}</pre></div>
+</details>
+
+<h2>audioreach-pal patch</h2>
+{dl_btn("⬇ Download audioreach-pal.patch", "audioreach-pal.patch", pal_patch)}
+<details><summary>View patch</summary>
+<div class="inner"><pre>{html.escape(pal_patch) if pal_patch else "(no changes)"}</pre></div>
+</details>
+
+<h2>audioreach-conf patch</h2>
+{dl_btn("⬇ Download audioreach-conf.patch", "audioreach-conf.patch", conf_patch)}
+<details><summary>View patch</summary>
+<div class="inner"><pre>{html.escape(conf_patch) if conf_patch else "(no changes)"}</pre></div>
+</details>
+
+<h2>ACDB</h2>
+<div class="acdb-box">
+<strong>⚠ ACDB is a binary — not patchable as text.</strong><br>
+{html.escape(acdb_note)}<br>
+Drop <code>acdb/acdb_cal.acdb</code> into <code>audioreach-conf/qcom/qli/{html.escape(platform.lower())}/acdbdata/</code>
+</div>
+
+<h2>QACT Checklist</h2>
+{dl_btn("⬇ Download QACT-checklist.md", "QACT-checklist.md", qact)}
+<details open><summary>QACT steps (click to collapse)</summary>
+<div class="inner"><pre>{html.escape(qact) if qact else "(see QACT-checklist.md)"}</pre></div>
+</details>
+
+<h2>Applying the patches</h2>
+<pre>cd config2/audioreach-kernel && git apply ../../{html.escape(outdir)}/patches/audioreach-kernel.patch
+cd config2/audioreach-pal    && git apply ../../{html.escape(outdir)}/patches/audioreach-pal.patch
+cd config2/audioreach-conf   && git apply ../../{html.escape(outdir)}/patches/audioreach-conf.patch</pre>
+
+</body></html>""")
+
+print(f"REPORT.html written to {outdir}/REPORT.html")
+PYEOF
+```
 
 ### 8G — Print summary to chat
 
@@ -986,20 +1086,17 @@ After writing all files, print a brief summary:
 ## Porting output: <platform>
 
 Output written to: porting-output-<platform>/
+Open in browser:   porting-output-<platform>/REPORT.html
 
-Patches (apply with `git apply <patch>` from each repo root):
+Patches (embedded in REPORT.html with download buttons, also at):
   patches/audioreach-kernel.patch  ← cd audioreach-kernel && git apply ...
-  patches/audioreach-pal.patch     ← cd audioreach-pal && git apply ...
-  patches/audioreach-conf.patch    ← cd audioreach-conf && git apply ...
+  patches/audioreach-pal.patch     ← cd audioreach-pal    && git apply ...
+  patches/audioreach-conf.patch    ← cd audioreach-conf   && git apply ...
 
-ACDB (binary — not a patch):
-  acdb/acdb_cal.acdb               ← I2S GKVs patched; drop into conf/qli/<platform>/acdbdata/
-  acdb/README.txt                  ← what base was used + what still needs QACT
+ACDB (binary):
+  acdb/acdb_cal.acdb  ← I2S GKVs done; DMIC GKV needs QACT (see REPORT.html)
 
-QACT-checklist.md                  ← open this for ACDB QACT steps
-REPORT.md                          ← open this for full findings
-
-Pending (requires QACT):
+Pending QACT:
   - [list CodecDMA/stub GKVs with reference platform and GKV index]
 ```
 
