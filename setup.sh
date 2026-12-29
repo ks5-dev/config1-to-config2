@@ -120,9 +120,11 @@ info "Running graph-comp setup (installs /acdb-compare and /acdb-port) ..."
 (cd "$GRAPH_COMP_DIR" && bash setup.sh --skip-tests)
 ok "graph-comp tools ready. Skills installed: /acdb-compare  /acdb-port"
 
-# Export GRAPH_COMP_DIR so the skill can find it
+# Write .graph-comp-path so the skill can find it at runtime
 GRAPH_COMP_ABS="$(cd "$GRAPH_COMP_DIR" && pwd)"
+echo "$GRAPH_COMP_ABS" > .graph-comp-path
 info "graph-comp path: $GRAPH_COMP_ABS"
+info "Path saved to .graph-comp-path for skill use"
 info "To run ACDB commands:  cd $GRAPH_COMP_ABS && python3 -m acdb_compare ..."
 
 # ── 3. config2 reference repos ────────────────────────────────────────────────

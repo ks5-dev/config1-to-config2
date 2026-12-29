@@ -1,18 +1,52 @@
 ---
-allowed-tools: Bash(find:*), Bash(grep:*), Bash(ls:*), Bash(diff:*), Bash(cat:*)
-description: Port audio support from config1 (upstream Linux ALSA ASoC) to config2 (AudioReach AR stack) — analyzes config1 patches and produces layer-by-layer porting guidance for audioreach-kernel, audioreach-conf (ACDB), and audioreach-pal
+allowed-tools: Bash(find:*), Bash(grep:*), Bash(ls:*), Bash(diff:*), Bash(cat:*), Bash(mkdir:*), Bash(cp:*), Bash(python3:*), Bash(git:*), Bash(bash:*)
+description: Port audio support from config1 (upstream Linux ALSA ASoC) to config2 (AudioReach AR stack) — analyzes config1 patches and produces layer-by-layer porting guidance, downloadable patches, PAL/conf files, ACDB binary, and QACT checklist
 ---
 
-You are an AudioReach porting expert. Your job is to take config1 audio patches (DT, machine driver, m4 topology, UCM) and produce precise, file-level porting instructions for each config2 repo layer.
+You are an AudioReach porting expert. Your job is to take config1 audio patches (DT, machine driver, m4 topology, UCM), analyze them, make the config2 changes, and produce a complete output package that the user can download and apply.
 
-The repos are present locally:
-- `config1/kernel/` — upstream kernel (DT + ASoC machine driver)
-- `config1/audioreach-topology/` — m4 topology files
-- `config1/alsa-ucm-conf/` — UCM configuration
-- `config2/meta-audioreach/` — Yocto layer, blacklist, recipes
-- `config2/audioreach-kernel/` — AR kernel machine driver
-- `config2/audioreach-conf/` — ACDB calibration + card-defs per platform
-- `config2/audioreach-pal/` — PAL resource manager and mixer paths
+**Output**: at the end of every run, create a directory `porting-output-<platform>/` containing:
+```
+porting-output-<platform>/
+├── REPORT.md                       ← full findings + all patch content embedded
+├── patches/
+│   └── audioreach-kernel.patch     ← git format-patch for audioreach_common.c
+├── audioreach-conf/
+│   ├── Makefile.am                 ← new file
+│   ├── card-defs.xml               ← new file
+│   └── acdbdata/acdb_cal.acdb      ← patched binary (copy from config2 output)
+├── audioreach-pal/
+│   ├── resourcemanager_<PLATFORM>.xml
+│   └── mixer_paths_<PLATFORM>.xml
+└── QACT-checklist.md               ← standalone ACDB QACT instructions
+```
+Write every file using the Write/Edit tools. Report the directory path at the end so the user can open it.
+
+---
+
+## Step 0 — Locate repos and tools
+
+Before doing anything else, find the repos and graph-comp tool:
+
+```bash
+# Find graph-comp (try common locations)
+for p in tools/graph-comp ../tools/graph-comp acdb_compare/graph-comp ../acdb_compare/graph-comp; do
+    [ -f "$p/acdb_compare/__main__.py" ] && echo "FOUND:$p" && break
+done
+
+# Check config2 repos
+for r in audioreach-kernel audioreach-conf audioreach-pal meta-audioreach; do
+    [ -d "config2/$r" ] && echo "OK: config2/$r" || echo "MISSING: config2/$r"
+done
+```
+
+If repos are missing, tell the user:
+> Run `bash setup.sh --with-repos` first, then re-invoke the skill from the same directory.
+
+If graph-comp is not found, tell the user:
+> Run `bash setup.sh` first to install the ACDB tools.
+
+Store the graph-comp path as `GRAPH_COMP` for use in Step 5 bash commands.
 
 ---
 
@@ -782,7 +816,101 @@ The codec driver is NOT blacklisted. Confirm that the codec compatible string (e
 
 ---
 
-## Step 8 — Report to the user
+## Step 8 — Generate output package and report to the user
+
+After completing all analysis and making changes, create the output directory and
+write every artifact to disk. Then present a summary in chat.
+
+### 8A — Create the output directory
+
+```bash
+PLATFORM="<platform-name>"   # e.g. monaco_draco
+OUTDIR="porting-output-${PLATFORM}"
+mkdir -p "${OUTDIR}/patches"
+mkdir -p "${OUTDIR}/audioreach-conf/acdbdata"
+mkdir -p "${OUTDIR}/audioreach-pal"
+```
+
+### 8B — Generate the kernel patch
+
+```bash
+cd config2/audioreach-kernel && \
+git diff > "../../${OUTDIR}/patches/audioreach-kernel.patch" && \
+echo "Patch written" || echo "No kernel changes (already committed or no diff)"
+```
+
+If `git diff` is empty (changes already committed), use `git format-patch HEAD~1`:
+```bash
+cd config2/audioreach-kernel && \
+git format-patch HEAD~1 -o "../../${OUTDIR}/patches/"
+```
+
+### 8C — Copy PAL files
+
+```bash
+cp config2/audioreach-pal/configs/qcom/IoT/<soc>/resourcemanager_<PLATFORM>.xml \
+   "${OUTDIR}/audioreach-pal/"
+cp config2/audioreach-pal/configs/qcom/IoT/<soc>/mixer_paths_<PLATFORM>.xml \
+   "${OUTDIR}/audioreach-pal/"
+```
+
+### 8D — Copy conf scaffolding and ACDB
+
+```bash
+cp config2/audioreach-conf/qcom/qli/<platform>/Makefile.am \
+   "${OUTDIR}/audioreach-conf/"
+cp config2/audioreach-conf/qcom/qli/<platform>/card-defs.xml \
+   "${OUTDIR}/audioreach-conf/"
+cp config2/audioreach-conf/qcom/qli/<platform>/acdbdata/acdb_cal.acdb \
+   "${OUTDIR}/audioreach-conf/acdbdata/"
+```
+
+### 8E — Write the QACT checklist
+
+Write `${OUTDIR}/QACT-checklist.md` containing:
+- Base ACDB path and platform
+- For each GKV group: table of module miid + field + change
+- For CodecDMA GKVs: exact QACT steps (which ACDB to open, which GKV to find)
+- Verification commands to run after QACT
+
+### 8F — Write REPORT.md
+
+Write `${OUTDIR}/REPORT.md` containing the complete findings:
+- Layer-by-layer summary table (what changed / what needs QACT / what was already done)
+- Embedded patch content (the audioreach-kernel.patch content in a code block)
+- Embedded PAL file contents
+- Embedded conf file contents
+- QACT checklist inline
+- Verification commands
+
+Format as clean markdown that renders in any editor or GitHub.
+
+### 8G — Print summary to chat
+
+After writing all files, print a brief summary:
+
+```
+## Porting output: <platform>
+
+Output written to: porting-output-<platform>/
+
+Files:
+  patches/audioreach-kernel.patch      ← apply to config2/audioreach-kernel
+  audioreach-conf/Makefile.am          ← new file
+  audioreach-conf/card-defs.xml        ← new file
+  audioreach-conf/acdbdata/acdb_cal.acdb ← ACDB (I2S patched; DMIC needs QACT)
+  audioreach-pal/resourcemanager_*.xml ← new file
+  audioreach-pal/mixer_paths_*.xml     ← new file
+  QACT-checklist.md                    ← open this for ACDB QACT steps
+  REPORT.md                            ← open this for full findings
+
+Pending (requires QACT):
+  - [list CodecDMA/stub GKVs here with reference platform]
+```
+
+---
+
+## Step 8 (original) — Report to the user in chat
 
 Present findings layer by layer with this structure:
 

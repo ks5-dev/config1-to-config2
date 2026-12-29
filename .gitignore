@@ -7,5 +7,9 @@ tools/
 # Test data
 test1-draco-monaco/
 
+# Runtime-generated paths (machine-specific)
+.graph-comp-path
+porting-output-*/
+
 # Claude internal
 .claude/
