@@ -1,0 +1,11 @@
+# Reference repos — too large, cloned by setup.sh at runtime
+config1/
+config2/
+acdb_compare/
+tools/
+
+# Test data
+test1-draco-monaco/
+
+# Claude internal
+.claude/
