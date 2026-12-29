@@ -25,7 +25,28 @@ Write every artifact using Bash/Write tools. Report the directory path at the en
 
 ---
 
-## Step 0 — Locate repos and tools
+## Step 0 — Collect inputs (ask if not provided)
+
+**If the user invoked the skill without providing patches, ask immediately:**
+
+> I need the following to port draco-monaco (or your platform) to config2:
+>
+> 1. **DT patch** — path to the `.patch` file for the kernel device tree changes
+>    (e.g. `test-patches/0004-dts-draco.patch`)
+> 2. **Machine driver patch** — path to the `.patch` file for the ASoC machine driver
+>    (e.g. `test-patches/0005-driver-draco.patch`)
+> 3. **m4 topology** — path to the `.m4` file, or paste the content inline
+> 4. **UCM** — path to the `.conf` file, or paste the content inline
+>
+> You can provide patch file paths (I'll read them) or paste the diff content directly.
+> If you have a dt-bindings patch too, include it — I'll check it for the compatible string.
+
+Do not proceed past Step 0 until patches have been provided. Once provided, read each
+patch file using `cat` before extracting hardware facts.
+
+---
+
+## Step 0B — Locate repos and tools
 
 Before doing anything else, find the repos and graph-comp tool:
 
