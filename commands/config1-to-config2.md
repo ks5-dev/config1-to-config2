@@ -8,19 +8,20 @@ You are an AudioReach porting expert. Your job is to take config1 audio patches 
 **Output**: at the end of every run, create a directory `porting-output-<platform>/` containing:
 ```
 porting-output-<platform>/
-├── REPORT.md                       ← full findings + all patch content embedded
+├── REPORT.md                         ← full findings + all patch content embedded
 ├── patches/
-│   └── audioreach-kernel.patch     ← git format-patch for audioreach_common.c
-├── audioreach-conf/
-│   ├── Makefile.am                 ← new file
-│   ├── card-defs.xml               ← new file
-│   └── acdbdata/acdb_cal.acdb      ← patched binary (copy from config2 output)
-├── audioreach-pal/
-│   ├── resourcemanager_<PLATFORM>.xml
-│   └── mixer_paths_<PLATFORM>.xml
-└── QACT-checklist.md               ← standalone ACDB QACT instructions
+│   ├── audioreach-kernel.patch       ← apply in audioreach-kernel repo root
+│   ├── audioreach-pal.patch          ← apply in audioreach-pal repo root
+│   └── audioreach-conf.patch         ← apply in audioreach-conf repo root
+├── acdb/
+│   ├── acdb_cal.acdb                 ← patched ACDB binary (I2S done; DMIC needs QACT)
+│   └── README.txt                    ← base + what still needs QACT
+└── QACT-checklist.md                 ← standalone ACDB QACT instructions
 ```
-Write every file using the Write/Edit tools. Report the directory path at the end so the user can open it.
+
+All code/config changes are patches — `git apply <patch>` from the respective repo root.
+The ACDB binary cannot be a patch (binary format); it is delivered as a file.
+Write every artifact using Bash/Write tools. Report the directory path at the end.
 
 ---
 
@@ -834,35 +835,58 @@ mkdir -p "${OUTDIR}/audioreach-pal"
 ### 8B — Generate the kernel patch
 
 ```bash
-cd config2/audioreach-kernel && \
-git diff > "../../${OUTDIR}/patches/audioreach-kernel.patch" && \
-echo "Patch written" || echo "No kernel changes (already committed or no diff)"
+cd config2/audioreach-kernel
+# Use git diff for unstaged changes, format-patch for committed ones
+if git diff --quiet; then
+    git format-patch HEAD~1 --stdout > "../../${OUTDIR}/patches/audioreach-kernel.patch"
+else
+    git diff > "../../${OUTDIR}/patches/audioreach-kernel.patch"
+fi
+cd ../..
 ```
 
-If `git diff` is empty (changes already committed), use `git format-patch HEAD~1`:
+### 8C — Patch for new PAL files (new file → patch via /dev/null)
+
+New files don't have a "before" but `git diff --no-index /dev/null <file>` produces a
+valid patch (`--- /dev/null +++ b/...`) that `git apply` accepts. Apply from the
+`audioreach-pal/` repo root.
+
 ```bash
-cd config2/audioreach-kernel && \
-git format-patch HEAD~1 -o "../../${OUTDIR}/patches/"
+PAL_DIR="config2/audioreach-pal/configs/qcom/IoT/<soc>"
+{
+  git diff --no-index /dev/null \
+      "${PAL_DIR}/resourcemanager_<PLATFORM>.xml" 2>/dev/null || true
+  git diff --no-index /dev/null \
+      "${PAL_DIR}/mixer_paths_<PLATFORM>.xml" 2>/dev/null || true
+} > "${OUTDIR}/patches/audioreach-pal.patch"
 ```
 
-### 8C — Copy PAL files
+The patch header will show paths like `b/configs/qcom/IoT/<soc>/resourcemanager_*.xml`.
+Apply it from the audioreach-pal repo root: `git apply audioreach-pal.patch`
+
+### 8D — Patch for new conf files + configure.ac
 
 ```bash
-cp config2/audioreach-pal/configs/qcom/IoT/<soc>/resourcemanager_<PLATFORM>.xml \
-   "${OUTDIR}/audioreach-pal/"
-cp config2/audioreach-pal/configs/qcom/IoT/<soc>/mixer_paths_<PLATFORM>.xml \
-   "${OUTDIR}/audioreach-pal/"
+CONF_DIR="config2/audioreach-conf/qcom/qli/<platform>"
+{
+  git diff --no-index /dev/null "${CONF_DIR}/Makefile.am"    2>/dev/null || true
+  git diff --no-index /dev/null "${CONF_DIR}/card-defs.xml"  2>/dev/null || true
+  # configure.ac is a modification — diff against the original
+  cd config2/audioreach-conf && git diff qcom/qli/configure.ac
+  cd ../..
+} > "${OUTDIR}/patches/audioreach-conf.patch"
 ```
 
-### 8D — Copy conf scaffolding and ACDB
+Apply from the audioreach-conf repo root: `git apply audioreach-conf.patch`
+
+### 8E — ACDB binary (cannot be a patch — binary file)
 
 ```bash
-cp config2/audioreach-conf/qcom/qli/<platform>/Makefile.am \
-   "${OUTDIR}/audioreach-conf/"
-cp config2/audioreach-conf/qcom/qli/<platform>/card-defs.xml \
-   "${OUTDIR}/audioreach-conf/"
+mkdir -p "${OUTDIR}/acdb"
 cp config2/audioreach-conf/qcom/qli/<platform>/acdbdata/acdb_cal.acdb \
-   "${OUTDIR}/audioreach-conf/acdbdata/"
+   "${OUTDIR}/acdb/acdb_cal.acdb"
+echo "Base: arduino_monza + --patch-i2s TERTIARY" > "${OUTDIR}/acdb/README.txt"
+echo "DMIC GKV: needs QACT (see QACT-checklist.md)" >> "${OUTDIR}/acdb/README.txt"
 ```
 
 ### 8E — Write the QACT checklist
@@ -894,18 +918,20 @@ After writing all files, print a brief summary:
 
 Output written to: porting-output-<platform>/
 
-Files:
-  patches/audioreach-kernel.patch      ← apply to config2/audioreach-kernel
-  audioreach-conf/Makefile.am          ← new file
-  audioreach-conf/card-defs.xml        ← new file
-  audioreach-conf/acdbdata/acdb_cal.acdb ← ACDB (I2S patched; DMIC needs QACT)
-  audioreach-pal/resourcemanager_*.xml ← new file
-  audioreach-pal/mixer_paths_*.xml     ← new file
-  QACT-checklist.md                    ← open this for ACDB QACT steps
-  REPORT.md                            ← open this for full findings
+Patches (apply with `git apply <patch>` from each repo root):
+  patches/audioreach-kernel.patch  ← cd audioreach-kernel && git apply ...
+  patches/audioreach-pal.patch     ← cd audioreach-pal && git apply ...
+  patches/audioreach-conf.patch    ← cd audioreach-conf && git apply ...
+
+ACDB (binary — not a patch):
+  acdb/acdb_cal.acdb               ← I2S GKVs patched; drop into conf/qli/<platform>/acdbdata/
+  acdb/README.txt                  ← what base was used + what still needs QACT
+
+QACT-checklist.md                  ← open this for ACDB QACT steps
+REPORT.md                          ← open this for full findings
 
 Pending (requires QACT):
-  - [list CodecDMA/stub GKVs here with reference platform]
+  - [list CodecDMA/stub GKVs with reference platform and GKV index]
 ```
 
 ---
