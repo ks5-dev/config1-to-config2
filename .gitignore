@@ -11,5 +11,6 @@ test1-draco-monaco/
 .graph-comp-path
 porting-output-*/
 
-# Claude internal
-.claude/
+# Claude internal (keep settings.json but ignore session state)
+.claude/projects/
+.claude/*.jsonl

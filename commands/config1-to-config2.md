@@ -1,5 +1,5 @@
 ---
-allowed-tools: Bash(find:*), Bash(grep:*), Bash(ls:*), Bash(diff:*), Bash(cat:*), Bash(mkdir:*), Bash(cp:*), Bash(python3:*), Bash(python3 -m acdb_compare:*), Bash(git:*), Bash(bash:*), Bash(cd:*)
+allowed-tools: Bash(*)
 description: Port audio support from config1 (upstream Linux ALSA ASoC) to config2 (AudioReach AR stack) — analyzes config1 patches and produces layer-by-layer porting guidance, downloadable patches, PAL/conf files, ACDB binary, and QACT checklist
 ---
 
