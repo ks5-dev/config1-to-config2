@@ -148,7 +148,7 @@ if [[ "$WITH_REPOS" == true ]]; then
     mkdir -p "$CONFIG2_DIR"
     for entry in "${REQUIRED_REPOS[@]}"; do
         repo="${entry%%:*}"
-        url="${entry##*:}"
+        url="${entry#*:}"
         dest="$CONFIG2_DIR/$repo"
         if [[ -d "$dest/.git" ]]; then
             info "$repo already present, skipping."
