@@ -431,7 +431,31 @@ static const struct snd_kcontrol_new <platform>_controls[] = {
 };
 ```
 
-If the codec is the same as an existing platform (e.g., same MAX98090 as `qcs8275`), reuse its widget/route/control arrays directly instead of duplicating.
+**Before reusing an existing array — always diff it against the config1 patch:**
+
+Do NOT assume an existing array is reusable just because the codec matches. The
+config1 machine driver patch may add platform-specific routes that no existing array
+contains. Scan the config1 diff for the exact route/widget/control lists, then verify
+they match an existing array entry-for-entry.
+
+```bash
+# Extract routes from the config1 patch and compare against existing arrays
+grep -A 30 'dapm_routes\[\]' <driver_patch> | grep '{"'
+grep -A 30 'dapm_routes\[\]' config2/audioreach-kernel/audioreach-driver/audioreach_common.c | grep '{"'
+```
+
+**A route array is only reusable if it is 100% identical** — same entries, same order,
+nothing added or missing. Common additions that make a new array necessary:
+
+- **VA DMIC supply routes** (`{"VA DMIC0", NULL, "vdd-micb"}` etc.) — added when the
+  platform has `lpass_va_macro`. These are NOT in any existing codec route array and
+  must be added to the new platform's route array.
+- **WSA speaker routes** specific to the new board layout
+- Any route involving a widget name that is new to this platform
+
+If the config1 patch declares a named `draco_dapm_routes[]` (or similar), always create
+a new array in `audioreach_common.c` with exactly those entries. Never silently drop
+entries by substituting an existing array that happens to be similar.
 
 ---
 
