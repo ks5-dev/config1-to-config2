@@ -538,9 +538,37 @@ for acdb in config2/audioreach-conf/qcom/qli/*/acdbdata/acdb_cal.acdb; do
 done
 ```
 
-Pick the platform with same codec (confirmed by matching mixer control names in
-its mixer_paths.xml — same codec control names = same codec family) AND pool sizes
-> 1kB for the needed GKVs.
+**Selection criteria — in strict priority order:**
+
+1. **Same SoC + exact same codec** — highest priority. Even minor codec variants
+   (e.g. max98090 vs max98091) can differ in which CKV tag params exist on the
+   I2S endpoint modules. Same codec = same mixer control names AND same chip
+   compatible string (e.g. `maxim,max98091` ≠ `maxim,max98090`).
+2. Same SoC + same codec family — only if no exact match exists
+3. Pool sizes > 1kB for the needed GKVs
+
+**After selecting a candidate, run a mandatory CKV coverage check:**
+
+```bash
+python3 - << 'EOF'
+import sys
+sys.path.insert(0, '.')
+from acdb_compare.acdb_parser import parse
+PARAM_I2S = 0x08001019
+acdb = parse("<CANDIDATE.acdb>")
+for (miid, pid, ckv), data in acdb.tag_params.items():
+    if pid == PARAM_I2S:
+        print(f"miid=0x{miid:08x}  ckv={ckv}  {data.hex()}")
+EOF
+```
+
+If a candidate has fewer CKV variants (e.g. only ckv:1 but not ckv:2) for any
+endpoint module than what the target needs, **reject it and pick the next best**.
+Missing CKV variants mean missing channel/format configurations — stereo playback
+(ckv:2) will fail silently if the tag is absent.
+
+A candidate with 0 CKV entries for `PARAM_ID_I2S_INTF_CFG` has no I2S endpoint
+params at all — it uses a CodecDMA interface and cannot be used as the I2S base.
 
 ### 5D — Per-GKV comparison and sync
 
