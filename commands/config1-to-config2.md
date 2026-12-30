@@ -524,30 +524,87 @@ exactly which GKVs are needed. Read them to build the active GKV list:
    - PAL_STREAM_DEEP_BUFFER → `--usecase PCM_DEEP_BUFFER`
    - PCM capture → `--usecase PCM_RECORD`
 
-### 5C — Find the codec-matching reference ACDB
+### 5C — Build a ranked candidate list and get user confirmation
 
-Scan available ACDBs for one that uses the same codec AND has non-stub GKVs:
+Scan every available ACDB, score it, present a ranked table to the user, and
+**wait for confirmation before proceeding**. Never select a reference silently.
+
+#### 5C-1 — Score each candidate
+
+For each ACDB in `config2/audioreach-conf/qcom/qli/*/acdbdata/acdb_cal.acdb`:
 
 ```bash
-# Check which ACDBs have non-stub GKVs for the relevant use cases
-for acdb in config2/audioreach-conf/qcom/qli/*/acdbdata/acdb_cal.acdb; do
-    platform=$(echo $acdb | sed 's|.*/qli/||;s|/acdb.*||')
-    echo "=== $platform ==="
-    python3 -m acdb_compare $acdb --dump-gkvs 2>&1 | \
-        grep -E 'PCM_LL.*HEADPHONE|PCM_RECORD.*HANDSET|pool:' | head -4
-done
+python3 - << 'EOF'
+import sys, os, struct
+sys.path.insert(0, '.')
+from acdb_compare.acdb_parser import parse
+
+PARAM_I2S = 0x08001019
+CODEC = "max98091"   # ← set from DT patch
+SoC   = "qcs8300"   # ← set from DT patch
+
+ACDB_ROOT = "config2/audioreach-conf/qcom/qli"
+results = []
+
+for plat in sorted(os.listdir(ACDB_ROOT)):
+    path = f"{ACDB_ROOT}/{plat}/acdbdata/acdb_cal.acdb"
+    if not os.path.exists(path): continue
+    try:
+        acdb = parse(path)
+    except Exception:
+        continue
+
+    # CKV coverage: how many unique (miid, ckv) pairs have I2S params
+    ckv_entries = [(m, ckv) for (m, p, ckv), _ in acdb.tag_params.items() if p == PARAM_I2S]
+    ckv_count = len(ckv_entries)
+    unique_miids = len(set(m for m, _ in ckv_entries))
+
+    # Non-stub playback GKV: PCM_LL_PLAYBACK + HEADPHONES pool > 1kB
+    PLL = 0xa100000e; HP = 0xa2000002
+    pb_pool = max((e.pool_size for e in acdb.gkv_entries
+                   if PLL in e.kvs and HP in e.kvs), default=0)
+
+    # Score: 0-100
+    score = 0
+    if ckv_count >= 2:  score += 40   # has stereo (2+ CKV variants)
+    elif ckv_count == 1: score += 20
+    if pb_pool > 10000: score += 30   # non-stub playback graph
+    elif pb_pool > 1000: score += 15
+    if ckv_count == 0:  score = 0     # disqualify: no I2S params
+
+    results.append((score, ckv_count, unique_miids, pb_pool, plat))
+
+results.sort(reverse=True)
+print(f"{'Rank':<5} {'Platform':<20} {'Score':<7} {'I2S CKV entries':<18} {'Unique miids':<14} {'PB pool (B)'}")
+print("-"*80)
+for i, (sc, ckv, miids, pb, plat) in enumerate(results[:10], 1):
+    flag = " ← RECOMMENDED" if i == 1 else ""
+    print(f"{i:<5} {plat:<20} {sc:<7} {ckv:<18} {miids:<14} {pb}{flag}")
+EOF
 ```
 
-**Selection criteria — in strict priority order:**
+#### 5C-2 — Present the table and ask the user
 
-1. **Same SoC + exact same codec** — highest priority. Even minor codec variants
-   (e.g. max98090 vs max98091) can differ in which CKV tag params exist on the
-   I2S endpoint modules. Same codec = same mixer control names AND same chip
-   compatible string (e.g. `maxim,max98091` ≠ `maxim,max98090`).
-2. Same SoC + same codec family — only if no exact match exists
-3. Pool sizes > 1kB for the needed GKVs
+Show the ranked table in chat. Then **stop and ask**:
 
-**After selecting a candidate, run a mandatory CKV coverage check:**
+> Here are the top ACDB candidates ranked by I2S CKV coverage and playback graph
+> size. The top pick is **[platform]** — same SoC ([SoC]) with [N] I2S CKV entries
+> covering [M] endpoint modules, and a full [X]B playback graph.
+>
+> **Does this look right?**
+> - Reply `yes` to proceed with this reference
+> - Reply a number (e.g. `2`) to use a different ranked candidate
+> - Reply `other: <path>` to specify your own ACDB path
+>
+> Note: the reference should ideally be same SoC + exact same codec compatible
+> string (e.g. `maxim,max98091`). If you know which platform uses the same codec,
+> override here.
+
+**Do not proceed to Step 5D until the user confirms the reference.**
+
+#### 5C-3 — After user confirms: run CKV coverage check
+
+Once the user has confirmed (or overridden) the reference, verify CKV completeness:
 
 ```bash
 python3 - << 'EOF'
@@ -555,20 +612,17 @@ import sys
 sys.path.insert(0, '.')
 from acdb_compare.acdb_parser import parse
 PARAM_I2S = 0x08001019
-acdb = parse("<CANDIDATE.acdb>")
-for (miid, pid, ckv), data in acdb.tag_params.items():
-    if pid == PARAM_I2S:
-        print(f"miid=0x{miid:08x}  ckv={ckv}  {data.hex()}")
+acdb = parse("<CONFIRMED_REF.acdb>")
+entries = [(m, ckv, d.hex()) for (m, p, ckv), d in acdb.tag_params.items() if p == PARAM_I2S]
+print(f"PARAM_ID_I2S_INTF_CFG tag entries: {len(entries)}")
+for miid, ckv, data in sorted(entries):
+    print(f"  miid=0x{miid:08x}  ckv={ckv}  {data}")
 EOF
 ```
 
-If a candidate has fewer CKV variants (e.g. only ckv:1 but not ckv:2) for any
-endpoint module than what the target needs, **reject it and pick the next best**.
-Missing CKV variants mean missing channel/format configurations — stereo playback
-(ckv:2) will fail silently if the tag is absent.
-
-A candidate with 0 CKV entries for `PARAM_ID_I2S_INTF_CFG` has no I2S endpoint
-params at all — it uses a CodecDMA interface and cannot be used as the I2S base.
+If a module appears with only ckv:1 but not ckv:2 (or vice versa), warn the user:
+> miid=0x0000404c has only ckv:1 — ckv:2 (stereo/alternate format) is missing.
+> This may cause 2-channel playback to fail. Consider a reference that has both.
 
 ### 5D — Per-GKV comparison and sync
 
